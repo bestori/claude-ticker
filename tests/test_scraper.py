@@ -260,6 +260,35 @@ class TestFetchUsage:
             fetch_usage()
         mock_bc.firefox.assert_called_once_with(domain_name=".claude.ai")
 
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            PermissionError(1, "Operation not permitted", "/x/Chrome/Default/Cookies"),
+            RuntimeError("[Errno 1] Operation not permitted: '/x/Cookies'"),
+        ],
+    )
+    def test_macos_blocked_cookie_file_gives_auth_message(self, exc):
+        mock_bc = MagicMock()
+        mock_bc.chrome.side_effect = exc
+        with (
+            patch("scraper.browser_cookie3", mock_bc),
+            patch("scraper.get_browser", return_value="chrome"),
+            patch("scraper.platform.system", return_value="Darwin"),
+            pytest.raises(RuntimeError, match="AUTH:macOS blocked access to Chrome"),
+        ):
+            fetch_usage()
+
+    def test_permission_error_elsewhere_keeps_generic_message(self):
+        mock_bc = MagicMock()
+        mock_bc.chrome.side_effect = PermissionError(13, "Permission denied", "Cookies")
+        with (
+            patch("scraper.browser_cookie3", mock_bc),
+            patch("scraper.get_browser", return_value="chrome"),
+            patch("scraper.platform.system", return_value="Windows"),
+            pytest.raises(RuntimeError, match="^Could not read chrome cookies"),
+        ):
+            fetch_usage()
+
     def test_empty_cookie_jar_gives_auth_message(self):
         ms = _make_mock_session()
         mock_bc = MagicMock()

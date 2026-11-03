@@ -124,3 +124,5 @@ tests/               Unit tests for scraper.py and config.py (no network I/O)
 ## macOS permissions
 
 On first run macOS will prompt for Keychain access (to decrypt browser cookies). Allow it. If denied, browser-cookie3 will fail silently and `fetch_usage()` will raise a RuntimeError shown in the menu bar as `Claude ⚠`.
+
+macOS 26 Tahoe adds a second gate: reading another app's data under `~/Library` (the browser's cookie DB) needs Files & Folders (or Full Disk Access) permission, otherwise the OS shows "Data Access Blocked" and the read fails with `Operation not permitted`. `_make_session()` maps that `PermissionError` on Darwin to an `AUTH:` message naming the setting. The app is ad-hoc signed, so the grant is tied to the build and may be requested again after each rebuild.

@@ -67,6 +67,16 @@ class UsageData:
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 
+def _is_permission_error(e: Exception) -> bool:
+    # browser_cookie3 sometimes wraps the OSError, so check the text too.
+    msg = str(e).lower()
+    return (
+        isinstance(e, PermissionError)
+        or "not permitted" in msg
+        or "permission denied" in msg
+    )
+
+
 def _make_session() -> requests.Session:
     browser = get_browser()
     # Use getattr so patching browser_cookie3 in tests works correctly
@@ -74,6 +84,15 @@ def _make_session() -> requests.Session:
     try:
         cookies = fn(domain_name=".claude.ai")
     except Exception as e:
+        if _is_permission_error(e) and platform.system() == "Darwin":
+            # macOS 26 Tahoe gates reading other apps' data under ~/Library
+            # (the browser's cookie DB). Tell the user which switch to flip.
+            raise RuntimeError(
+                f"AUTH:macOS blocked access to {browser.capitalize()}'s cookies "
+                "(new privacy setting). System Settings → Privacy & Security → "
+                "Files & Folders → allow ClaudeTicker (or add it under Full Disk "
+                "Access), then click Refresh."
+            ) from e
         raise RuntimeError(
             f"Could not read {browser} cookies: {e}\n"
             f"Supported browsers: {', '.join(sorted(SUPPORTED_BROWSERS))}"

@@ -253,6 +253,7 @@ print(f'Weekly:  {d.weekly_pct_used:.0f}% used | resets {weekly_reset_local_str(
 | `Could not find org UUID` | `/api/bootstrap` changed | Run `python3 discover.py` |
 | `Claude ⚠` after an Anthropic update | API endpoint or response shape changed | Run `python3 discover.py` and open an issue |
 | Keychain prompt denied (macOS) | Denied on first run | System Settings → Privacy & Security → Keychain Access |
+| "Data Access Blocked" notification / "macOS blocked access to Chrome's cookies" (macOS 26 Tahoe and later) | New macOS privacy gate: an app needs permission to read another app's data (the browser's cookie file) | System Settings → Privacy & Security → **Files & Folders** → allow ClaudeTicker (or add it under **Full Disk Access**), then click Refresh. The app is ad-hoc signed, so macOS may ask again after every rebuild |
 | Shows `…` forever | First fetch still in progress | Wait 30s; if stuck, quit and restart |
 | Popup doesn't appear (Windows) | WebView2 not installed | Install [Microsoft Edge WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) |
 | "Support Ending for Intel-based Apps" notification | Old Intel build still in `/Applications/` | Rebuild and re-copy: `python3 setup.py py2app && cp -r dist/ClaudeTicker.app /Applications/ && codesign --force --deep --sign - /Applications/ClaudeTicker.app` |
