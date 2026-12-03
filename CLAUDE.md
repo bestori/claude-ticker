@@ -7,7 +7,7 @@
 
 A macOS menu bar / Windows system tray app that shows Claude.ai plan usage (session + weekly) with a countdown to reset. It pulls live data from a browser's session cookies → claude.ai internal API, and refreshes every 120 seconds.
 
-Menu bar: `Claude  S:37%  W:26%  |  13m` — or `CLD 63%` in laptop mode (popup switch, persisted as `laptop_mode` in config.json).
+Menu bar: `Claude  S:37%  W:26%  F:98%  |  13m` — or `CLD 63% F98%` in laptop mode (popup switch, persisted as `laptop_mode` in config.json). `F` = Fable weekly share, only on plans that have it.
 Click → popup with animated SVG arc rings, colour-coded by pressure level, and reset countdowns for both windows.
 
 ## Commands
@@ -75,10 +75,13 @@ tests/               Unit tests for scraper.py and config.py (no network I/O)
 3. `GET /api/organizations/{org_uuid}/usage` → tried for each UUID; first 200 wins
 4. JSON with `five_hour` (session) and `seven_day` (weekly) keys
 5. `utilization` field = % used (0–100); `resets_at` = ISO UTC datetime
+6. `limits[]` entry with `kind == "weekly_scoped"` and `scope.model.display_name` containing "Fable" = Fable share of the weekly limit (`percent` used; 50% allowance on Max plans, see `weekly_scoped_shares`). Absent on other plans → `fable_pct_used` is `None`, popup hides the card and the title drops `F:`.
 
 **Key detail - multiple org UUIDs:** The bootstrap endpoint returns multiple org memberships. Some return 403 on the usage endpoint. `fetch_usage()` tries all UUIDs in order and uses the first that returns 200.
 
-**Key detail - Cloudflare:** `/api/bootstrap` sits behind Cloudflare. `sessionKey` alone gets a 403 HTML challenge; the full jar (`cf_clearance`, `__cf_bm`) is required, and the clearance is bound to IP + browser, so a network change causes 403s until the browser revisits claude.ai. `_get_org_uuids()` maps 401/403/503 or any HTML body to an `AUTH:` message (friendly screen with actionable text instead of a raw `403 Client Error`), `_make_session()` raises `AUTH:` early when the jar is empty (wrong browser configured), and the User-Agent matches the configured browser.
+**Key detail - Cloudflare:** `/api/bootstrap` sits behind Cloudflare. `sessionKey` alone gets a 403 HTML challenge; the full jar (`cf_clearance`, `__cf_bm`) is required, and the clearance is bound to IP + browser, so a network change causes 403s until the browser revisits claude.ai. `_get_org_uuids()` maps 401/403/503 or any HTML body to a `BLOCKED:` message, `_make_session()` raises `AUTH:` early when the jar is empty (wrong browser configured), and the User-Agent matches the configured browser.
+
+**Key detail - error prefixes and retry countdown:** `showError(msg, secs)` in `ui_shared.py` reads a prefix: `AUTH:` always shows the sign-in screen with the message; `BLOCKED:` does so only before any data arrived, otherwise the last numbers stay and the footer shows `⚠ Forbidden` / `retry m:ss`. Any other failure after data also keeps the numbers and counts down. The app does not add a retry loop: both apps already refetch every 120 s, so `secs` is the time until that timer fires (`NSTimer.fireDate` on macOS, a flat 120 on Windows).
 
 **Key detail - `resets_at` handling:** The API sometimes returns a timestamp already in the past. `_next_reset()` in `scraper.py` advances it by the window size until it's future.
 

@@ -144,6 +144,20 @@ _USAGE_FUTURE = {
     "extra_usage": {"is_enabled": True, "used_credits": 0.0},
 }
 
+_USAGE_WITH_FABLE = {
+    **_USAGE_FUTURE,
+    "limits": [
+        {"kind": "session", "percent": 7, "scope": None},
+        {"kind": "weekly_all", "percent": 3, "scope": None},
+        {
+            "kind": "weekly_scoped",
+            "percent": 2,
+            "percent_precise": 1.8,
+            "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+        },
+    ],
+}
+
 _USAGE_PAST_RESET = {
     "five_hour": {
         "utilization": 80.0,
@@ -311,15 +325,50 @@ class TestFetchUsage:
             p1,
             p2,
             p3,
-            pytest.raises(RuntimeError, match="AUTH:.*HTTP 403.*Cloudflare"),
+            pytest.raises(RuntimeError, match="BLOCKED:.*HTTP 403.*Cloudflare"),
         ):
             fetch_usage()
 
     def test_html_body_with_200_treated_as_blocked(self):
         ms = _make_mock_session(bootstrap_type="text/html; charset=UTF-8")
         p1, p2, p3 = self._patch(ms)
-        with p1, p2, p3, pytest.raises(RuntimeError, match="AUTH:"):
+        with p1, p2, p3, pytest.raises(RuntimeError, match="BLOCKED:"):
             fetch_usage()
+
+    def test_fable_share_absent(self):
+        ms = _make_mock_session()
+        p1, p2, p3 = self._patch(ms)
+        with p1, p2, p3:
+            assert fetch_usage().fable_pct_used is None
+
+    def test_fable_share_parsed_from_limits(self):
+        ms = _make_mock_session(usage=_USAGE_WITH_FABLE)
+        p1, p2, p3 = self._patch(ms)
+        with p1, p2, p3:
+            assert fetch_usage().fable_pct_used == 2.0
+
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            None,
+            "garbage",
+            [None, {"kind": "weekly_scoped"}, {"kind": "weekly_scoped", "scope": {}}],
+            [
+                {
+                    "kind": "weekly_scoped",
+                    "percent": "x",
+                    "scope": {"model": {"display_name": "Fable"}},
+                }
+            ],
+        ],
+    )
+    def test_fable_share_malformed_limits_is_none(self, limits):
+        ms = _make_mock_session(usage={**_USAGE_FUTURE, "limits": limits})
+        p1, p2, p3 = self._patch(ms)
+        with p1, p2, p3:
+            d = fetch_usage()
+        assert d.fable_pct_used is None
+        assert d.session_pct_used == 45.0
 
     @pytest.mark.parametrize(
         "browser, token, absent",

@@ -150,13 +150,14 @@ A tiny item lives permanently in your menu bar (macOS) or system tray (Windows):
 
 - `S:XX%` - how much of your **session** window is still available
 - `W:XX%` - how much of your **weekly** limit is still available
+- `F:XX%` - how much of your **Fable** share is still available (Max plans: Fable models may use up to 50% of the weekly limit; hidden on plans without it)
 - `XXm / XhXXm` - time until your current session resets
 
 Click it and you get a proper graphical popup:
 
 ![Claude Ticker popover with arc rings](docs/screenshots/popover.png)
 
-Two cards with animated SVG arc rings, one for each limit window. The rings fill clockwise and change colour as usage climbs:
+Two cards with animated SVG arc rings, one for each limit window, plus a third Fable card on plans that have the Fable share. The rings fill clockwise and change colour as usage climbs:
 
 | Usage | Ring colour |
 |-------|------------|
@@ -164,7 +165,7 @@ Two cards with animated SVG arc rings, one for each limit window. The rings fill
 | 60 – 84% | Orange |
 | 85 – 100% | Red |
 
-Fully dark-mode aware. Refreshes every 120 seconds on its own, or on demand via the Refresh button. Use the **A− / A+** buttons to scale the popup to your taste. Flip the **Laptop** switch in the popup header for a short menu bar item (`CLD 91%`, session % left only) that fits a crowded notch menu bar.
+Fully dark-mode aware. Refreshes every 120 seconds on its own, or on demand via the Refresh button. When a refresh fails (Cloudflare 403, network blip) the last numbers stay on screen and the footer counts down to the next automatic retry. Use the **A− / A+** buttons to scale the popup to your taste. Flip the **Laptop** switch in the popup header for a short menu bar item (`CLD 91%`, session % left only) that fits a crowded notch menu bar.
 
 **[PRs, issues, and contributions welcome!](https://github.com/bestori/claude-ticker)**
 

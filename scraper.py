@@ -7,8 +7,12 @@ Response shape:
   {
     "five_hour":  { "utilization": 96.0, "resets_at": "<iso>" },   <- session
     "seven_day":  { "utilization": 73.0, "resets_at": "<iso>" },   <- weekly
+    "limits": [ ..., { "kind": "weekly_scoped", "percent": 2,
+                       "scope": { "model": { "display_name": "Fable" } } } ],
     ...
   }
+"limits" carries the Fable weekly share (50% of weekly on Max plans); absent
+on plans without it.
 
 The browser used for cookie extraction is read from
 ~/.config/claude-ticker/config.json (key: "browser"). Defaults to "chrome".
@@ -62,6 +66,7 @@ class UsageData:
     session_resets_at: Optional[datetime]  # timezone-aware UTC datetime
     weekly_pct_used: float  # 0–100
     weekly_resets_at: Optional[datetime]
+    fable_pct_used: Optional[float] = None  # 0–100; None when plan has no Fable share
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -121,10 +126,12 @@ def _get_org_uuids(s: requests.Session) -> list:
     # Cloudflare answers 403/503 with an HTML challenge page when the jar lacks a
     # valid cf_clearance (wrong browser, expired, or bound to another network).
     # Without this check the user just sees "403 Client Error: Forbidden".
+    # "BLOCKED:" (not "AUTH:") so the popup keeps the last numbers and shows a
+    # retry countdown when it already has data; auth screen only before any data.
     blocked = r.status_code in (401, 403, 503)
     if blocked or "text/html" in r.headers.get("content-type", ""):
         raise RuntimeError(
-            f"AUTH:claude.ai blocked the request (HTTP {r.status_code}, usually a "
+            f"BLOCKED:claude.ai blocked the request (HTTP {r.status_code}, usually a "
             f"Cloudflare check). Open claude.ai in {get_browser().capitalize()}, "
             f"sign in, then click Refresh. {_CONFIG_HINT}"
         )
@@ -149,6 +156,20 @@ def _get_org_uuids(s: requests.Session) -> list:
             "Open claude.ai, sign in, then click Refresh."
         )
     return uuids
+
+
+def _fable_pct(data: dict) -> Optional[float]:
+    """% used of the Fable weekly share: limits[] entry kind=weekly_scoped, or None."""
+    for lim in data.get("limits") or []:
+        if not isinstance(lim, dict) or lim.get("kind") != "weekly_scoped":
+            continue
+        model = ((lim.get("scope") or {}).get("model") or {}).get("display_name")
+        if "fable" in str(model or "").lower():
+            try:
+                return float(lim.get("percent") or 0)
+            except (TypeError, ValueError):
+                return None
+    return None
 
 
 def _parse_iso(ts: Optional[str]) -> Optional[datetime]:
@@ -234,6 +255,7 @@ def fetch_usage() -> UsageData:
         session_resets_at=sess_reset,
         weekly_pct_used=float(seven.get("utilization") or 0),
         weekly_resets_at=week_reset,
+        fable_pct_used=_fable_pct(data),
     )
 
 

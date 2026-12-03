@@ -48,16 +48,20 @@ class AppDelegate(NSObject):
         self._ready = False  # page loaded flag
         self._pending = None  # payload buffered before page ready
         self._laptop = get_laptop_mode()  # short menu bar text ("CLD 91%")
-        self._last = None  # (s_rem, w_rem, countdown) from last good fetch
+        self._last = None  # (s_rem, w_rem, countdown, f_rem) from last good fetch
         self._err = False  # last fetch failed
+        self._scale = 1.0
+        self._base_h = 290  # popup height at scale 1; +95 when the Fable card shows
 
         self._build_status_bar()
         self._build_popover()
 
         # First fetch + 120-second auto-refresh
         threading.Thread(target=self._fetch, daemon=True).start()
-        NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-            120.0, self, "tick:", None, True
+        self._timer = (
+            NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                120.0, self, "tick:", None, True
+            )
         )
 
     # ── status bar ─────────────────────────────────────────────────────────
@@ -218,16 +222,18 @@ class AppDelegate(NSObject):
             cd = _fmt(mins)
             s_rem = 100.0 - d.session_pct_used
             w_rem = 100.0 - d.weekly_pct_used
+            f_rem = None if d.fable_pct_used is None else 100.0 - d.fable_pct_used
 
             payload = {
                 "session_pct_used": d.session_pct_used,
                 "weekly_pct_used": d.weekly_pct_used,
+                "fable_pct_used": d.fable_pct_used,
                 "session_countdown": cd,
                 "weekly_resets_str": wstr or "-",
                 "updated_at": datetime.now().strftime("%H:%M:%S"),
             }
             NSOperationQueue.mainQueue().addOperationWithBlock_(
-                lambda: self._apply((s_rem, w_rem, cd), payload)
+                lambda: self._apply((s_rem, w_rem, cd, f_rem), payload)
             )
         except Exception as exc:
             msg = str(exc)
@@ -246,7 +252,8 @@ class AppDelegate(NSObject):
         if self._err:
             t = f"{self._brand()} ⚠"
         elif self._last:
-            t = _title(*self._last, laptop=self._laptop)
+            s, w, cd, f = self._last
+            t = _title(s, w, cd, laptop=self._laptop, f_rem=f)
         else:
             t = f"{self._brand()} …"
         self._item.button().setTitle_(t)
@@ -255,6 +262,10 @@ class AppDelegate(NSObject):
     def _apply(self, last, payload):
         self._last, self._err = last, False
         self._retitle()
+        base_h = 385 if payload["fable_pct_used"] is not None else 290
+        if base_h != self._base_h:
+            self._base_h = base_h
+            self._apply_scale(self._scale)
         if self._ready:
             self._push(payload)
         else:
@@ -267,8 +278,9 @@ class AppDelegate(NSObject):
 
     @objc.python_method
     def _apply_scale(self, scale):
+        self._scale = scale
         w = int(320 * scale)
-        h = int(290 * scale)
+        h = int(self._base_h * scale)
         self._wv.setFrame_(AppKit.NSMakeRect(0, 0, w, h))
         self._pop.setContentSize_(AppKit.NSMakeSize(w, h))
 
@@ -277,8 +289,10 @@ class AppDelegate(NSObject):
         self._err = True
         self._retitle()
         if self._ready:
+            # seconds until the repeating timer fires again = the real next retry
+            secs = max(0, int(self._timer.fireDate().timeIntervalSinceNow()))
             self._wv.evaluateJavaScript_completionHandler_(
-                f"showError({json.dumps(msg)});", None
+                f"showError({json.dumps(msg)}, {secs});", None
             )
 
 

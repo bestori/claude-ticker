@@ -15,11 +15,14 @@ def _fmt(m):
     return f"{m}m" if m < 60 else f"{m // 60}h{m % 60:02d}m"
 
 
-def _title(s_rem, w_rem, cd, laptop=False):
-    """Menu bar / tray text. Laptop mode = short form for crowded notch menu bars."""
+def _title(s_rem, w_rem, cd, laptop=False, f_rem=None):
+    """Menu bar / tray text. Laptop mode = short form for crowded notch menu bars.
+    f_rem = Fable weekly share % left; None when the plan has no Fable share."""
     if laptop:
-        return f"CLD {s_rem:.0f}%"
-    return f"Claude  S:{s_rem:.0f}%  W:{w_rem:.0f}%  |  {cd}"
+        f = "" if f_rem is None else f" F{f_rem:.0f}%"
+        return f"CLD {s_rem:.0f}%{f}"
+    f = "" if f_rem is None else f"  F:{f_rem:.0f}%"
+    return f"Claude  S:{s_rem:.0f}%  W:{w_rem:.0f}%{f}  |  {cd}"
 
 
 HTML = """\
@@ -45,7 +48,7 @@ HTML = """\
 }
 
 html,body{
-  width:320px;height:290px;overflow:hidden;
+  width:320px;height:100%;overflow:hidden;
   background:var(--bg);
   font-family:-apple-system,"SF Pro Text",BlinkMacSystemFont,"Segoe UI",sans-serif;
   color:var(--text);font-size:14px;
@@ -105,7 +108,7 @@ circle.arc{
 
 /* ── footer ── */
 .footer{display:flex;align-items:center;justify-content:space-between;padding-top:1px}
-.ts{font-size:12px;color:var(--sub)}
+.ts{font-size:11px;color:var(--sub);white-space:pre-line}
 .btns{display:flex;gap:6px}
 button{
   font-family:inherit;font-size:13px;font-weight:500;
@@ -186,6 +189,25 @@ button:disabled{opacity:.4;cursor:default}
         <div class="info-reset" id="w-reset">Resets -</div>
       </div>
     </div>
+
+    <!-- fable card: only when the plan has a Fable weekly share (Max plans) -->
+    <div class="card" id="f-card" style="margin-top:9px;display:none">
+      <div class="ring-wrap">
+        <svg width="62" height="62" viewBox="0 0 62 62">
+          <circle class="track" cx="31" cy="31" r="24"/>
+          <circle class="arc" id="f-arc" cx="31" cy="31" r="24"/>
+        </svg>
+        <div class="ring-inner">
+          <div class="ring-pct" id="f-rpct">-</div>
+          <div class="ring-lbl">used</div>
+        </div>
+      </div>
+      <div class="info">
+        <div class="info-label">Fable &middot; share of weekly</div>
+        <div class="info-rem" id="f-rem">-<em>% left</em></div>
+        <div class="info-reset">Resets with weekly</div>
+      </div>
+    </div>
   </div>
 
   <!-- auth screen: shown instead of cards when not logged in -->
@@ -256,30 +278,67 @@ function updateUsage(d) {
   document.getElementById('w-rem').innerHTML     = wr + '<em>% left</em>';
   document.getElementById('w-reset').textContent = 'Resets ' + d.weekly_resets_str;
 
-  document.getElementById('ts').textContent = 'Updated ' + d.updated_at;
+  const fu = d.fable_pct_used, fc = document.getElementById('f-card');
+  if (fu == null) {
+    fc.style.display = 'none';
+  } else {
+    fc.style.display = 'flex';
+    setArc('f-arc', fu);
+    document.getElementById('f-rpct').textContent = Math.round(fu) + '%';
+    document.getElementById('f-rem').innerHTML    = Math.round(100 - fu) + '<em>% left</em>';
+  }
+
+  clearInterval(retryTimer);
+  const ts = document.getElementById('ts');
+  ts.textContent = 'Updated ' + d.updated_at; ts.title = '';
   const b = document.getElementById('ref-btn');
   b.textContent = 'Refresh'; b.disabled = false;
 }
 
-function showError(msg) {
+/* Short label for the footer; the full message goes in the tooltip. */
+function _errLabel(msg) {
+  if (/403|forbidden|blocked/i.test(msg)) return 'Forbidden';
+  if (/network|timed out|connection/i.test(msg)) return 'Network';
+  return 'Failed';
+}
+
+/* "⚠ Forbidden" / "retry 1:32" (two lines, the slot is ~65px wide), counting
+   down to the host's next auto-refresh. */
+let retryTimer = null;
+function _countdown(label, secs) {
+  clearInterval(retryTimer);
+  const ts = document.getElementById('ts');
+  let left = Math.max(0, Math.round(secs));
+  const paint = () => {
+    ts.textContent = '⚠ ' + label + '\\nretry ' + Math.floor(left / 60) + ':' +
+                     String(left % 60).padStart(2, '0');
+  };
+  paint();
+  retryTimer = setInterval(() => { if (left > 0) left--; paint(); }, 1000);
+}
+
+/* msg prefixes: "AUTH:" always shows the sign-in screen; "BLOCKED:" (Cloudflare 403)
+   only before any data arrived, otherwise the last numbers stay and the footer
+   counts down to the next retry. secs = seconds until the host refetches. */
+function showError(msg, secs) {
   const b = document.getElementById('ref-btn');
   b.textContent = 'Refresh'; b.disabled = false;
-  const isAuth = msg.startsWith('AUTH:');
-  const displayMsg = isAuth ? msg.slice(5) : msg;
-  if (isAuth) {
+  const isAuth = msg.startsWith('AUTH:'), isBlocked = msg.startsWith('BLOCKED:');
+  const displayMsg = msg.replace(/^(AUTH|BLOCKED):/, '');
+  if (isAuth || (isBlocked && !hasData)) {
+    clearInterval(retryTimer);
     _showCards(false);
     document.getElementById('auth-msg').textContent = displayMsg;
     document.getElementById('ts').textContent = '';
-  } else if (hasData) {
-    const ts = document.getElementById('ts');
-    const short = displayMsg.length > 50 ? displayMsg.slice(0, 47) + '…' : displayMsg;
-    ts.textContent = '⚠ ' + short;
-    ts.title = displayMsg;
-  } else {
+    return;
+  }
+  if (!hasData) {
     const el = document.getElementById('err');
     el.style.display = 'block';
     el.textContent = '⚠ ' + displayMsg;
   }
+  _countdown(_errLabel(displayMsg), secs == null ? 120 : secs);
+  document.getElementById('ts').title = displayMsg;
 }
 
 /* Platform-agnostic bridge: WKWebView on macOS, pywebview on Windows */
@@ -305,6 +364,7 @@ function setLaptopUI(on) { document.getElementById('laptop').checked = !!on; }
 
 initArc('s-arc');
 initArc('w-arc');
+initArc('f-arc');
 
 let hasData = false;
 let scale = 1.0;

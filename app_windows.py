@@ -130,6 +130,7 @@ class App:
         self._ready = False
         self._pending = None
         self._scale = 1.0
+        self._base_h = BASE_H  # +95 when the Fable card shows
         self._simple_view = True
         self._last_session_used = None  # pct_used (0-100) for icon refresh
 
@@ -140,7 +141,9 @@ class App:
             self._window.hide()
             self._visible = False
         else:
-            x, y = _screen_pos(int(BASE_W * self._scale), int(BASE_H * self._scale))
+            x, y = _screen_pos(
+                int(BASE_W * self._scale), int(self._base_h * self._scale)
+            )
             self._window.move(x, y)
             self._window.show()
             self._visible = True
@@ -175,17 +178,24 @@ class App:
             s_rem = 100.0 - d.session_pct_used
             w_rem = 100.0 - d.weekly_pct_used
 
+            f_rem = None if d.fable_pct_used is None else 100.0 - d.fable_pct_used
+
             self._last_session_used = d.session_pct_used
-            title = _title(s_rem, w_rem, cd)
+            title = _title(s_rem, w_rem, cd, f_rem=f_rem)
             payload = {
                 "session_pct_used": d.session_pct_used,
                 "weekly_pct_used": d.weekly_pct_used,
+                "fable_pct_used": d.fable_pct_used,
                 "session_countdown": cd,
                 "weekly_resets_str": wstr or "-",
                 "updated_at": datetime.now().strftime("%H:%M:%S"),
             }
             self._icon.title = title
             self._update_icon()
+            base_h = BASE_H + (95 if d.fable_pct_used is not None else 0)
+            if base_h != self._base_h:
+                self._base_h = base_h
+                self._apply_scale(self._scale)
             if self._ready:
                 self._window.evaluate_js(f"updateUsage({json.dumps(payload)});")
             else:
@@ -194,13 +204,14 @@ class App:
             msg = str(exc)
             self._icon.title = "Claude ⚠"
             if self._ready:
-                self._window.evaluate_js(f"showError({json.dumps(msg)});")
+                # _timer sleeps 120s after each fetch, so the next retry is ~120s out
+                self._window.evaluate_js(f"showError({json.dumps(msg)}, 120);")
         finally:
             self._lock.release()
 
     def _apply_scale(self, scale: float):
         self._scale = scale
-        w, h = int(BASE_W * scale), int(BASE_H * scale)
+        w, h = int(BASE_W * scale), int(self._base_h * scale)
         self._window.resize(w, h)
         if self._visible:
             x, y = _screen_pos(w, h)
